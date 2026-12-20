@@ -39,7 +39,7 @@ allprojects {
         }
 
         dependencies {
-            add("ktlintRuleset", "io.nlopez.compose.rules:ktlint:0.5.3")
+            add("ktlintRuleset", "io.nlopez.compose.rules:ktlint:0.7.0")
         }
     }
 

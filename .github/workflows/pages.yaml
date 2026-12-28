@@ -1,11 +1,12 @@
 name: Deploy Website to GitHub Pages
 
+# zayitapp.com: the pages of the `site` branch, exported from the new website and published as they are. The former
+# website (website/) is no longer built: reverting this file's last change publishes it again.
 on:
   push:
     branches:
       - master
     paths:
-      - 'website/**'
       - '.github/workflows/pages.yaml'
   workflow_dispatch:
 
@@ -19,26 +20,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout the exported pages
         uses: actions/checkout@v6
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
         with:
-          node-version: '20'
-          cache: 'npm'
-          cache-dependency-path: website/package-lock.json
-
-      - name: Install dependencies
-        working-directory: website
-        run: npm ci
-
-      - name: Build website
-        working-directory: website
-        run: npm run build
+          ref: site
+          path: site
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
@@ -46,15 +38,8 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5
         with:
-          path: 'website/dist'
+          path: site
 
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    needs: build
-    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

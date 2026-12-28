@@ -1,0 +1,16 @@
+/* TEAM */
+Developer: KDroid Filter
+Site: https://github.com/kdroidFilter
+From: Israel
+
+/* THANKS */
+Otzaria Project - For text sources
+JetBrains - For Compose Multiplatform & Jewel
+
+/* SITE */
+Last update: 2026/11/08
+Language: English, Hebrew
+Standards: HTML5, CSS3, ES2015+
+Framework: Kobweb (Kotlin/JS, Compose HTML)
+Components: Silk, Lucide Icons
+IDE: IntelliJ IDEA

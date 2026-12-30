@@ -142,6 +142,31 @@ data class WindowSnapshot(
     val selectedIndex: Int = 0,
     val titles: Map<String, SerializableTabTitle> = emptyMap(),
     val geometry: SavedGeometry? = null,
+    // Appended last: the session is ProtoBuf, numbered by declaration order
+    val panes: SavedPanes? = null,
+)
+
+/** Where the user docked the panes of a window, in its two docks (see `DesktopSession.panesOf`). */
+@Serializable
+data class SavedPanes(
+    val navigation: SavedDock = SavedDock(),
+    val lines: SavedDock = SavedDock(),
+)
+
+/** One dock: its panes by id, and the thickness of its sides (Dp, by side name). */
+@Serializable
+data class SavedDock(
+    val panes: Map<String, SavedPane> = emptyMap(),
+    val sideExtents: Map<String, Float> = emptyMap(),
+)
+
+/** A docked pane: its side, its rank and share there, and its own thickness (Dp) when it has one. */
+@Serializable
+data class SavedPane(
+    val side: String,
+    val order: Int = 0,
+    val extent: Float? = null,
+    val weight: Float = 1f,
 )
 
 @Serializable

@@ -2,6 +2,7 @@ package io.github.kdroidfilter.seforimapp.framework.session
 
 import io.github.kdroidfilter.seforim.tabs.SearchScope
 import io.github.kdroidfilter.seforim.tabs.TabType
+import io.github.kdroidfilter.seforim.tabs.TabsDestination
 import io.github.kdroidfilter.seforimapp.features.bookcontent.state.SplitDefaults
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
@@ -176,5 +177,30 @@ class SessionModelsTest {
         assertEquals(SearchScope.Author(150L), ProtoBuf.decodeFromByteArray<SearchPersistedState>(ProtoBuf.encodeToByteArray(author)).scope)
         assertEquals(SearchScope.Book(3L), author.withScope(SearchScope.Book(3L)).scope)
         assertEquals(SearchScope.Global, author.withScope(SearchScope.Global).scope)
+    }
+
+    /** [WindowSnapshot] as the versions before the panes were saved wrote it. */
+    @Serializable
+    private data class WindowSnapshotWithoutPanes(
+        val destinations: List<TabsDestination> = emptyList(),
+        val selectedIndex: Int = 0,
+        val titles: Map<String, SerializableTabTitle> = emptyMap(),
+        val geometry: SavedGeometry? = null,
+    )
+
+    @OptIn(ExperimentalSerializationApi::class)
+    @Test
+    fun `a window saved without its panes still opens, and one saved with them comes back whole`() {
+        val old = WindowSnapshotWithoutPanes(selectedIndex = 2, geometry = SavedGeometry(x = 5))
+        val read = ProtoBuf.decodeFromByteArray<WindowSnapshot>(ProtoBuf.encodeToByteArray(old))
+        assertEquals(2, read.selectedIndex)
+        assertEquals(5, read.geometry?.x)
+        assertNull(read.panes)
+
+        val comments = SavedPane("Left", order = 1, extent = 410f)
+        val sources = SavedPane("Bottom")
+        val panes = SavedPanes(lines = SavedDock(mapOf("comments" to comments, "sources" to sources), mapOf("Bottom" to 240f)))
+        val window = WindowSnapshot(panes = panes)
+        assertEquals(window, ProtoBuf.decodeFromByteArray<WindowSnapshot>(ProtoBuf.encodeToByteArray(window)))
     }
 }

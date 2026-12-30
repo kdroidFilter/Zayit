@@ -16,6 +16,8 @@ import io.github.kdroidfilter.seforim.tabs.TabItem
 import io.github.kdroidfilter.seforim.tabs.TabType
 import io.github.kdroidfilter.seforim.tabs.TabsDestination
 import io.github.kdroidfilter.seforimapp.core.presentation.tabs.SimpleTabViewModelOwner
+import io.github.kdroidfilter.seforimapp.framework.session.SavedDock
+import io.github.kdroidfilter.seforimapp.framework.session.SavedPanes
 import io.github.kdroidfilter.seforimapp.framework.session.SerializableTabTitle
 import io.github.kdroidfilter.seforimapp.framework.session.TabPersistedState
 import io.github.kdroidfilter.seforimapp.framework.session.WindowSnapshot
@@ -272,6 +274,10 @@ class DesktopSession internal constructor(
                         )
                 }
                 restoredByGroup[groupId] = snapshot
+                snapshot.panes?.let { panes ->
+                    panesOf(groupId, navigation = true).restoreDock(panes.navigation, paneIdPrefix(groupId))
+                    panesOf(groupId, navigation = false).restoreDock(panes.lines, paneIdPrefix(groupId))
+                }
                 TabGroupSnapshot(
                     id = groupId,
                     tabIds = snapshot.destinations.map { it.tabId },
@@ -304,7 +310,17 @@ class DesktopSession internal constructor(
             destinations = items.map { stripEphemeral(it.destination) },
             selectedIndex = items.indexOfFirst { it.destination.tabId == group.selectedId }.coerceAtLeast(0),
             titles = items.associate { it.destination.tabId to SerializableTabTitle(it.title, it.tabType, it.pinned, it.shortTitle) },
+            panes = savedPanes(groupId),
         )
+    }
+
+    /** The docks of window [groupId] for the session file; null when it never showed any. */
+    private fun savedPanes(groupId: String): SavedPanes? {
+        val navigation = navPaneWorkspaces[groupId]
+        val lines = linePaneWorkspaces[groupId]
+        if (navigation == null && lines == null) return null
+        val prefix = paneIdPrefix(groupId)
+        return SavedPanes(navigation?.toSavedDock(prefix) ?: SavedDock(), lines?.toSavedDock(prefix) ?: SavedDock())
     }
 
     /** Ids of every tab, placed or still pending. */
@@ -316,6 +332,9 @@ class DesktopSession internal constructor(
         private const val DEFAULT_WIDTH_DP = 1280
         private const val DEFAULT_HEIGHT_DP = 800
         private const val MAX_CLOSED_TABS = 25
+
+        /** What a pane's id starts with in the docks of window [groupId]: every window has its own docks. */
+        fun paneIdPrefix(groupId: String): String = "$groupId-"
 
         // The workspace names tear-off groups "group-N" from a counter that restarts with the
         // process; restored and app-created groups use UUIDs so the two can never collide.

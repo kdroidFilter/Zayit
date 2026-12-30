@@ -42,6 +42,9 @@ import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import io.github.kdroidfilter.seforim.htmlparser.buildAnnotatedFromHtml
+import io.github.kdroidfilter.seforimapp.core.acronyms.AcronymDictionary
+import io.github.kdroidfilter.seforimapp.core.acronyms.AcronymMeanings
+import io.github.kdroidfilter.seforimapp.core.acronyms.Acronyms
 import io.github.kdroidfilter.seforimapp.core.annotations.HighlightColors
 import io.github.kdroidfilter.seforimapp.core.annotations.HighlightStore
 import io.github.kdroidfilter.seforimapp.core.annotations.resolveHighlightRangesForSelection
@@ -75,7 +78,9 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.jewel.foundation.InternalJewelApi
 import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.component.ContextMenuDivider
 import org.jetbrains.jewel.ui.component.ContextMenuItemOption
+import org.jetbrains.jewel.ui.component.ContextSubmenu
 import org.jetbrains.jewel.ui.component.DefaultMenuController
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.LocalMenuController
@@ -97,6 +102,7 @@ import seforimapp.seforimapp.generated.resources.context_menu_copy_with_source
 import seforimapp.seforimapp.generated.resources.context_menu_copy_without_nikud
 import seforimapp.seforimapp.generated.resources.context_menu_find_in_page
 import seforimapp.seforimapp.generated.resources.context_menu_highlight
+import seforimapp.seforimapp.generated.resources.context_menu_more_meanings
 import seforimapp.seforimapp.generated.resources.context_menu_report_error
 import seforimapp.seforimapp.generated.resources.context_menu_search_selected_text
 import java.awt.event.InputEvent
@@ -454,6 +460,7 @@ fun BookTextMenus(
     val copyWithoutNikudLabel = stringResource(Res.string.context_menu_copy_without_nikud)
     val copyWithSourceLabel = stringResource(Res.string.context_menu_copy_with_source)
     val copyLinkLabel = stringResource(Res.string.context_menu_copy_link)
+    val moreMeaningsLabel = stringResource(Res.string.context_menu_more_meanings)
     val addNoteLabel = stringResource(Res.string.context_menu_add_note)
     val reportErrorLabel = stringResource(Res.string.context_menu_report_error)
     val baseTextContextMenu = LocalTextContextMenu.current
@@ -480,6 +487,7 @@ fun BookTextMenus(
             copyWithoutNikudLabel,
             copyWithSourceLabel,
             copyLinkLabel,
+            moreMeaningsLabel,
             diacritics,
             bookHasDiacritics,
             bookId,
@@ -505,6 +513,7 @@ fun BookTextMenus(
                     // keyboard dispatcher can read it without touching Compose state directly.
                     // A new Compose selection (a drag) replaces the Shift+click one; a Shift+click leaves Compose's as is
                     LaunchedEffect(rawText) { if (rawText.isNotEmpty()) bookSelection?.clear() }
+                    LaunchedEffect(rawText) { if (AcronymDictionary.acronymIn(rawText) != null) Acronyms.load() }
                     LaunchedEffect(rawText, shiftRange, diacritics) {
                         bookSelection?.resolved = null
                         // A Shift+click selection is not Compose's, still drawn from an earlier drag: nothing until read
@@ -547,6 +556,10 @@ fun BookTextMenus(
                             // What the copies take: the Shift+click selection, beyond the lines composed
                             val copiedText = owned?.text ?: selectedText
                             buildList {
+                                Acronyms.dictionary
+                                    ?.lookup(
+                                        copiedText,
+                                    )?.let { addAll(acronymItems(it, moreMeaningsLabel, copyToClipboard)) }
                                 // Copy without nikud option - first position, only show when book has diacritics and they are shown
                                 if (bookHasDiacritics &&
                                     diacritics != DiacriticsMode.None &&
@@ -878,6 +891,28 @@ fun handleBookShortcut(
     onEvent(event)
     return true
 }
+
+/** What an acronym stands for, atop the menu: its likeliest meanings, then the others in a submenu; a click copies one. */
+private fun acronymItems(
+    found: AcronymMeanings,
+    moreLabel: String,
+    copy: (String) -> Unit,
+): List<ContextMenuItem> {
+    val shown = found.meanings.take(MEANINGS_SHOWN)
+    val more = found.meanings.drop(MEANINGS_SHOWN).take(MORE_MEANINGS)
+    return buildList {
+        shown.forEach { add(ContextMenuItem("${found.acronym} – $it") { copy(it) }) }
+        if (more.isNotEmpty()) {
+            add(ContextSubmenu(moreLabel) { more.map { ContextMenuItem(it) { copy(it) } } })
+        }
+        add(ContextMenuDivider)
+    }
+}
+
+private const val MEANINGS_SHOWN = 3
+
+// The rarest of a common acronym's dozens of meanings would only fill the screen
+private const val MORE_MEANINGS = 15
 
 private fun normalizeSearchQuery(text: String): String {
     val normalizedLineBreaks = text.replace('\n', ' ').replace('\r', ' ')

@@ -1,5 +1,7 @@
 package io.github.kdroidfilter.seforim.htmlparser
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -16,6 +18,17 @@ class HtmlParserTest {
         ).forEach { html ->
             assertEquals(buildAnnotatedFromHtml(html, 16f).text, plainTextFromHtml(html), html)
         }
+    }
+
+    @Test
+    fun headingsAreBoldWithoutTheBoldColor() {
+        for (level in 1..6) {
+            val heading = buildAnnotatedFromHtml("<h$level>א</h$level>", 16f, boldColor = Color.Red)
+            val bold = heading.spanStyles.single { it.item.fontWeight == FontWeight.Bold }
+            assertEquals(0 to heading.length, bold.start to bold.end)
+            assertTrue(heading.spanStyles.none { it.item.color == Color.Red })
+        }
+        assertTrue(buildAnnotatedFromHtml("א", 16f).spanStyles.none { it.item.fontWeight == FontWeight.Bold })
     }
 
     @Test

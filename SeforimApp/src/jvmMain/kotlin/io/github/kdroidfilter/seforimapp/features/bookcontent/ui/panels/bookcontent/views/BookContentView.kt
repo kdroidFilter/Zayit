@@ -1058,7 +1058,7 @@ fun BookContentView(
                                         }
                                     }
                                 }
-                                Box(modifier = Modifier.padding(vertical = LineItemVerticalPaddingPerSide)) {
+                                Box(modifier = Modifier.padding(lineItemPadding(line.content))) {
                                     // Stable per-line list: unhighlighted lines get the emptyList()
                                     // singleton, so only lines whose highlights changed recompose.
                                     val lineHighlights = highlightsByLine[line.id] ?: emptyList()
@@ -1270,6 +1270,18 @@ fun BookContentView(
 // contribution as `2 × LineItemVerticalPaddingPerSide`. Single source of truth:
 // changing this value updates both the layout and the scrollbar metrics.
 internal val LineItemVerticalPaddingPerSide = 8.dp
+
+// A heading stands closer to the text it opens than to the text before it. Same total as any line, for the scrollbar.
+private val HeadingPaddingBottom = 2.dp
+private val HeadingPadding =
+    PaddingValues(top = LineItemVerticalPaddingPerSide * 2 - HeadingPaddingBottom, bottom = HeadingPaddingBottom)
+private val TextLinePadding = PaddingValues(vertical = LineItemVerticalPaddingPerSide)
+
+/** Whether the line of a book is one of its headings (`<h1>`…`<h6>`). */
+internal fun isHeadingLine(content: String): Boolean =
+    content.length > 3 && content.startsWith("<h", ignoreCase = true) && content[2] in '1'..'6'
+
+private fun lineItemPadding(content: String): PaddingValues = if (isHeadingLine(content)) HeadingPadding else TextLinePadding
 
 // How many lines to pre-parse on either side of the viewport. Forward gets a larger buffer
 // since scrolling down is the dominant direction in a reading app.

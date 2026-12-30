@@ -118,10 +118,10 @@ fun buildAnnotatedFromHtml(
     // Optimization: we only add styles if necessary
     val headerSizes =
         floatArrayOf(
-            baseTextSize * 1.5f, // h1
-            baseTextSize * 1.25f, // h2
-            baseTextSize * 1.125f, // h3
-            baseTextSize, // h4
+            baseTextSize * 1.6f, // h1
+            baseTextSize * 1.45f, // h2
+            baseTextSize * 1.35f, // h3
+            baseTextSize * 1.25f, // h4
             baseTextSize, // h5
             baseTextSize, // h6
         )
@@ -227,6 +227,9 @@ fun buildAnnotatedFromHtml(
                         SpanStyle(fontWeight = FontWeight.Bold)
                     }
                 addStyle(boldStyle, start, end)
+            } else if (e.isHeader) {
+                // Not the bold color: that one marks words of the text (a dibur hamatchil), not its headings
+                addStyle(SpanStyle(fontWeight = FontWeight.Bold), start, end)
             }
             if (e.isItalic) {
                 addStyle(SpanStyle(fontStyle = FontStyle.Italic), start, end)

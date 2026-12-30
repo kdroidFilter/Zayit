@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +20,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -68,6 +70,7 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.toKotlinLocalDate
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.component.Checkbox
 import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.IconButton
@@ -83,6 +86,7 @@ import seforimapp.seforimapp.generated.resources.home_widget_name_tefila
 import seforimapp.seforimapp.generated.resources.home_widgets_options
 import seforimapp.seforimapp.generated.resources.siddur_open_siddur
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Date
 import java.util.TimeZone
 import java.util.UUID
@@ -96,9 +100,13 @@ private val LIMUD_ROW_GAP = 2.dp
 private val LIMUD_TITLE_HEIGHT = 22.dp
 private val LIMUD_PADDING = 8.dp
 private val LIMUD_COLUMN_GAP = 12.dp
+private val LIMUD_TICK_WIDTH = 24.dp
 
 /** From this width the lines go two by two, the card half as tall. */
-private val LIMUD_TWO_COLUMNS_WIDTH = 330.dp
+private val LIMUD_TWO_COLUMNS_WIDTH = 380.dp
+
+/** Narrower, a line keeps its room for the reading itself: the daf's number before the chevron. */
+private val LIMUD_CHEVRON_WIDTH = 240.dp
 
 internal fun limudColumnsAt(width: Dp) = if (width >= LIMUD_TWO_COLUMNS_WIDTH) 2 else 1
 
@@ -195,7 +203,10 @@ private fun LimudOptions(state: HomeWidgetsState) {
     }
 }
 
-/** The limud lines of [shown], opening a place with [open]: as many as fit the card. */
+/**
+ * The limud lines of [shown], each with its tick, opening a place with [open]; or, in their stead, the days left behind
+ * (see [missedLimudim]).
+ */
 @Composable
 private fun LimudPanel(
     state: HomeWidgetsState,
@@ -205,38 +216,109 @@ private fun LimudPanel(
 ) {
     val day = state.shownDateHere()
     val inIsrael = state.inIsrael
-    val items = rememberOffMain(day, inIsrael, shown) { limudOfDay(day, inIsrael, shown) } ?: return WidgetCardLoading(modifier)
+    val items =
+        rememberOffMain(day, inIsrael, shown) {
+            Limud.entries.filter { it in shown }.mapNotNull { limud -> limudOn(day, inIsrael, limud)?.let { limud to it } }
+        } ?: return WidgetCardLoading(modifier)
+    val store = LocalAppGraph.current.limudStore
+    val revision by store.revision.collectAsState()
+    val marked by produceState(emptyMap<String, Map<LocalDate, Boolean>>(), revision) { value = store.days() }
+    val missed = rememberOffMain(state.today, inIsrael, shown, marked) { missedLimudim(state.today, inIsrael, shown, marked) }.orEmpty()
+    // The days caught up on, held as they were when opened: one ticked by mistake can be unticked
+    var catchingUp by remember { mutableStateOf<List<MissedLimud>?>(null) }
+    val scope = rememberCoroutineScope()
     val accent = rememberAccentColor(JewelTheme.isDark)
     PanelCard(modifier) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val columns = limudColumnsAt(maxWidth)
+            val chevron = columns == 1 && maxWidth >= LIMUD_CHEVRON_WIDTH
             Column(Modifier.fillMaxSize().padding(LIMUD_PADDING)) {
-                Row(Modifier.fillMaxWidth().height(LIMUD_TITLE_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "לימוד יומי",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
-                    )
-                    // Its options at hand, as in its menu
-                    IconButton(
-                        onClick = { state.optionsOpen = LimudWidget },
-                        modifier = Modifier.size(LIMUD_TITLE_HEIGHT).testTag("limud-settings"),
-                    ) {
-                        Icon(
-                            key = AllIconsKeys.General.Settings,
-                            contentDescription = stringResource(Res.string.home_widgets_options),
-                            tint = JewelTheme.globalColors.text.info,
-                        )
+                val held = catchingUp
+                if (held == null) {
+                    LimudTitle("לימוד יומי") {
+                        if (missed.isNotEmpty()) {
+                            Link(
+                                text = "להשלמה (${missed.size})",
+                                onClick = { catchingUp = missed },
+                                modifier = Modifier.testTag("limud-catch-up"),
+                            )
+                        }
+                        // Its options at hand, as in its menu
+                        IconButton(
+                            onClick = { state.optionsOpen = LimudWidget },
+                            modifier = Modifier.size(LIMUD_TITLE_HEIGHT).testTag("limud-settings"),
+                        ) {
+                            Icon(
+                                key = AllIconsKeys.General.Settings,
+                                contentDescription = stringResource(Res.string.home_widgets_options),
+                                tint = JewelTheme.globalColors.text.info,
+                            )
+                        }
+                    }
+                } else {
+                    // Nothing brings the days skipped back: asked twice
+                    var skipping by remember { mutableStateOf(false) }
+                    LimudTitle("ימים להשלמה") {
+                        if (missed.isNotEmpty()) {
+                            Link(
+                                text = if (skipping) "לוותר על כולם?" else "להתחיל מהיום",
+                                onClick = {
+                                    if (skipping) {
+                                        scope.launch { store.skip(missed.map { it.limud.id to it.day }) }
+                                        catchingUp = null
+                                    } else {
+                                        skipping = true
+                                    }
+                                },
+                                modifier = Modifier.testTag("limud-skip-missed"),
+                            )
+                        }
+                        Link(text = "חזרה", onClick = { catchingUp = null }, modifier = Modifier.testTag("limud-back"))
                     }
                 }
-                // Two columns: the lines two by two, so both columns' lines stay level
-                FitColumn(Modifier.fillMaxWidth().weight(1f), spacing = LIMUD_ROW_GAP, spread = true) {
-                    items.chunked(columns).forEach { pair ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(LIMUD_COLUMN_GAP)) {
-                            repeat(columns) { i ->
-                                Box(Modifier.weight(1f)) { pair.getOrNull(i)?.let { LimudRow(it, accent, open, chevron = columns == 1) } }
+                if (held != null) {
+                    Column(
+                        Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(LIMUD_ROW_GAP),
+                    ) {
+                        held.forEach { (limud, missedDay, item) ->
+                            LimudRow(
+                                item = item,
+                                accent = accent,
+                                open = open,
+                                learned = marked[limud.id]?.get(missedDay) == true,
+                                onLearn = { scope.launch { store.setLearned(limud.id, missedDay, it) } },
+                                tag = "limud-done-${limud.id}-$missedDay",
+                                trailing = missedDay.missedLabel(),
+                                chevron = false,
+                            )
+                        }
+                    }
+                } else {
+                    // Two columns: the lines two by two, so both columns' lines stay level
+                    FitColumn(Modifier.fillMaxWidth().weight(1f), spacing = LIMUD_ROW_GAP, spread = true) {
+                        items.chunked(columns).forEach { pair ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(LIMUD_COLUMN_GAP)) {
+                                repeat(columns) { i ->
+                                    Box(Modifier.weight(1f)) {
+                                        pair.getOrNull(i)?.let { (limud, item) ->
+                                            val ticked = limud.dayOf(day)
+                                            LimudRow(
+                                                item = item,
+                                                accent = accent,
+                                                open = open,
+                                                learned = marked[limud.id]?.get(ticked) == true,
+                                                onLearn =
+                                                    { on: Boolean ->
+                                                        scope.launch { store.setLearned(limud.id, ticked, on) }
+                                                        Unit
+                                                    }.takeIf { limud.isTicked },
+                                                tag = "limud-done-${limud.id}",
+                                                chevron = chevron,
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -246,48 +328,85 @@ private fun LimudPanel(
     }
 }
 
+/** "שלישי 29.12" */
+private fun LocalDate.missedLabel() = "${hebrewWeekday()} ${"$dayOfMonth.$monthValue".ltr()}"
+
+/** The card's title line, [actions] at its end. */
+@Composable
+private fun LimudTitle(
+    text: String,
+    actions: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().height(LIMUD_TITLE_HEIGHT),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+        )
+        actions()
+    }
+}
+
 @Composable
 private fun LimudRow(
     item: LimudItem,
     accent: Color,
     open: (LibraryPlace) -> Unit,
+    learned: Boolean,
+    // Null: a limud without a tick, its room left so the lines stay level
+    onLearn: ((Boolean) -> Unit)?,
+    tag: String,
+    trailing: String? = null,
     // Left out on two columns, for the text's room: the hover still tells it opens
     chevron: Boolean = true,
 ) {
     val place = item.place
-    HoverBox(onClick = place?.let { { open(it) } }, modifier = Modifier.fillMaxWidth().height(LIMUD_ROW_HEIGHT)) {
-        Row(
-            Modifier.fillMaxSize().padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            // The kind of limud, as a tag
-            Box(
-                Modifier
-                    .width(54.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(accent.copy(alpha = 0.16f))
-                    .padding(vertical = 2.dp),
-                contentAlignment = Alignment.Center,
+    Row(Modifier.fillMaxWidth().height(LIMUD_ROW_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(LIMUD_TICK_WIDTH), contentAlignment = Alignment.Center) {
+            if (onLearn != null) Checkbox(checked = learned, onCheckedChange = onLearn, modifier = Modifier.testTag(tag))
+        }
+        HoverBox(onClick = place?.let { { open(it) } }, modifier = Modifier.weight(1f).height(LIMUD_ROW_HEIGHT)) {
+            Row(
+                Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(item.kicker, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = accent, maxLines = 1)
-            }
-            Text(
-                item.value,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (place != null && chevron) {
-                // Towards the end of the reading direction: "open"
-                val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-                Icon(
-                    key = if (rtl) AllIconsKeys.General.ChevronLeft else AllIconsKeys.General.ChevronRight,
-                    contentDescription = null,
-                    tint = JewelTheme.globalColors.text.info,
+                // The kind of limud, as a tag
+                Box(
+                    Modifier
+                        .width(54.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(accent.copy(alpha = 0.16f))
+                        .padding(vertical = 2.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(item.kicker, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = accent, maxLines = 1)
+                }
+                Text(
+                    item.value,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (learned) JewelTheme.globalColors.text.info else JewelTheme.globalColors.text.normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
+                if (trailing != null) Text(trailing, fontSize = 11.sp, color = JewelTheme.globalColors.text.info, maxLines = 1)
+                if (place != null && chevron) {
+                    // Towards the end of the reading direction: "open"
+                    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                    Icon(
+                        key = if (rtl) AllIconsKeys.General.ChevronLeft else AllIconsKeys.General.ChevronRight,
+                        contentDescription = null,
+                        tint = JewelTheme.globalColors.text.info,
+                    )
+                }
             }
         }
     }

@@ -21,6 +21,7 @@ import io.github.kdroidfilter.seforimapp.core.catalog.CatalogAccess
 import io.github.kdroidfilter.seforimapp.core.e2e.E2e
 import io.github.kdroidfilter.seforimapp.core.favorites.FavoritesStore
 import io.github.kdroidfilter.seforimapp.core.history.HistoryStore
+import io.github.kdroidfilter.seforimapp.core.limud.LimudStore
 import io.github.kdroidfilter.seforimapp.core.presentation.utils.UrlOpener
 import io.github.kdroidfilter.seforimapp.core.selection.DefaultSelectionContext
 import io.github.kdroidfilter.seforimapp.core.selection.SelectionContext
@@ -162,6 +163,10 @@ object AppCoreBindings {
     @Provides
     @SingleIn(AppScope::class)
     fun provideShnayimMikraStore(database: UserSettingsDb): ShnayimMikraStore = ShnayimMikraStore(database)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideLimudStore(database: UserSettingsDb): LimudStore = LimudStore(database)
 
     @Provides
     @SingleIn(AppScope::class)

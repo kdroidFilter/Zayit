@@ -115,10 +115,7 @@ private fun NucleusApplicationScope.SettingsWindowView(
                 ) {
                     Row(modifier = Modifier.weight(1f)) {
                         SettingsSidebar(
-                            modifier =
-                                Modifier
-                                    .fillMaxHeight()
-                                    .width(120.dp),
+                            modifier = Modifier.fillMaxHeight(),
                             navController = navController,
                         )
 

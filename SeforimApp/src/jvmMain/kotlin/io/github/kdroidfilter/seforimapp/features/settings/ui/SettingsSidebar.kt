@@ -1,5 +1,6 @@
 package io.github.kdroidfilter.seforimapp.features.settings.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -25,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import io.github.kdroidfilter.seforimapp.features.settings.navigation.SettingsDestination
+import io.github.kdroidfilter.seforimapp.framework.di.LocalAppGraph
 import io.github.kdroidfilter.seforimapp.icons.BootstrapPersonLines
 import io.github.kdroidfilter.seforimapp.icons.FileArrowDown
 import io.github.kdroidfilter.seforimapp.icons.LucideInspectionPanel
@@ -36,6 +40,7 @@ import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.Tooltip
 import seforimapp.seforimapp.generated.resources.Res
 import seforimapp.seforimapp.generated.resources.settings_category_about
 import seforimapp.seforimapp.generated.resources.settings_category_conditions
@@ -51,11 +56,14 @@ private data class SettingsItem(
     val icon: ImageVector,
 )
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SettingsSidebar(
     navController: NavHostController,
     modifier: Modifier = Modifier,
 ) {
+    val compactMode by LocalAppGraph.current.appSettings.compactModeFlow
+        .collectAsState()
     val backStack = navController.currentBackStackEntryAsState()
     val currentRoute =
         backStack.value
@@ -102,7 +110,7 @@ fun SettingsSidebar(
             ),
         )
 
-    Column(modifier = modifier) {
+    Column(modifier = modifier.width(if (compactMode) 36.dp else 120.dp)) {
         LazyColumn(
             modifier = Modifier.fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -118,12 +126,14 @@ fun SettingsSidebar(
                         is SettingsDestination.Conditions -> currentRoute.contains("Conditions")
                         is SettingsDestination.Data -> currentRoute.contains("Data")
                     }
-                SidebarItem(
-                    label = item.label,
-                    icon = item.icon,
-                    selected = selected,
-                    onClick = { navController.navigate(item.destination) },
-                )
+                val onClick = { navController.navigate(item.destination) }
+                if (compactMode) {
+                    Tooltip(tooltip = { Text(item.label) }) {
+                        SidebarItem(item.label, item.icon, selected, showLabel = false, onClick)
+                    }
+                } else {
+                    SidebarItem(item.label, item.icon, selected, showLabel = true, onClick)
+                }
             }
         }
     }
@@ -134,6 +144,7 @@ private fun SidebarItem(
     label: String,
     icon: ImageVector,
     selected: Boolean,
+    showLabel: Boolean,
     onClick: () -> Unit,
 ) {
     val accent = JewelTheme.globalColors.outlines.focused
@@ -147,7 +158,7 @@ private fun SidebarItem(
                 .fillMaxWidth()
                 .background(bg)
                 .clickable(onClick = onClick)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = if (showLabel) 8.dp else 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -162,11 +173,14 @@ private fun SidebarItem(
         Spacer(Modifier.width(8.dp))
         Icon(
             icon,
-            contentDescription = null,
+            // Without its text, the icon is all that names the category
+            contentDescription = if (showLabel) null else label,
             tint = iconTint,
             modifier = Modifier.size(16.dp),
         )
-        Spacer(Modifier.width(6.dp))
-        Text(text = label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+        if (showLabel) {
+            Spacer(Modifier.width(6.dp))
+            Text(text = label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+        }
     }
 }

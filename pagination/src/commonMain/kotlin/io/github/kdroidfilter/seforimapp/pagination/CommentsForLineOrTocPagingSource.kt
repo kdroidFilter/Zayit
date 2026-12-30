@@ -61,6 +61,8 @@ class CommentsForLineOrTocPagingSource(
                     connectionTypes = setOf(ConnectionType.COMMENTARY),
                     offset = offset,
                     limit = limit,
+                    // A comment on several lines of the section shows once
+                    distinctByTargetLine = true,
                 )
 
             val prevKey = if (page == 0) null else page - 1

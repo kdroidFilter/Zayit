@@ -200,6 +200,7 @@
     <string name="context_menu_copy_without_nikud">העתק ללא ניקוד</string>
     <string name="context_menu_copy_with_source">העתק עם מקור</string>
     <string name="context_menu_copy_link">העתק קישור לקטע זה</string>
+    <string name="context_menu_more_meanings">עוד פירושים</string>
     <string name="context_menu_highlight">סמן</string>
     <string name="context_menu_add_note">הוסף הערה</string>
     <string name="context_menu_report_error">דווח על טעות</string>

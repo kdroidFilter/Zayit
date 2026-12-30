@@ -14,6 +14,7 @@ import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.kdroidfilter.seforim.tabs.SearchScope
+import io.github.kdroidfilter.seforimapp.core.history.ReadingPlace
 import io.github.kdroidfilter.seforimapp.core.presentation.tabs.LocalTabSelected
 import io.github.kdroidfilter.seforimapp.features.onboarding.userprofile.Community
 import io.github.kdroidfilter.seforimapp.framework.di.AppGraph
@@ -51,6 +52,9 @@ class WidgetSizesScreenshotTest {
                     graph.historyStore.recordSearchVisit(SEARCHES[i % SEARCHES.size], SearchScope.Global, false, null, now - i * HOUR)
                 } else {
                     graph.historyStore.recordBookVisit(1000L + i, TITLES[i % TITLES.size], now - i * HOUR)
+                    graph.historyStore.recordPlace(
+                        ReadingPlace(1000L + i, 1L, TITLES[i % TITLES.size], "פרק ${i + 1}", 5000L + i, now - i * HOUR),
+                    )
                 }
             }
             val folder =

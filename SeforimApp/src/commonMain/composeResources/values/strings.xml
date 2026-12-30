@@ -421,6 +421,10 @@
     <string name="home_widget_name_events">מועדים קרובים</string>
     <string name="home_widget_name_tefila">תפילת היום</string>
     <string name="home_widget_name_molad">מולד וקידוש לבנה</string>
+    <string name="resume_reading">המשך לימוד:</string>
+    <string name="resume_reading_dismiss">סגור</string>
+    <string name="home_widget_name_continue">המשך לימוד</string>
+    <string name="home_continue_empty">הספרים שתלמד יופיעו כאן, במקום שבו עצרת</string>
     <string name="home_widget_name_history">היסטוריה</string>
     <string name="home_widget_name_favorites">מועדפים</string>
     <string name="home_widget_name_notes">ההערות שלי</string>

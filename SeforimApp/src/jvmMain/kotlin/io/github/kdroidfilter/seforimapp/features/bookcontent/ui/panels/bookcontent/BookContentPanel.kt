@@ -194,6 +194,13 @@ private fun BookContentPanelContent(
         // The links / commentaries / sources panes dock around this text and the breadcrumb sits
         // under them (see the window body), as the split panes had it.
         Column(modifier = Modifier.fillMaxSize()) {
+            if (uiState.content.resumePlaces.isNotEmpty()) {
+                ResumeReadingBar(
+                    places = uiState.content.resumePlaces,
+                    onResume = { onEvent(BookContentEvent.ResumeReading(it.lineId)) },
+                    onDismiss = { onEvent(BookContentEvent.DismissResume) },
+                )
+            }
             Box(modifier = Modifier.weight(1f)) {
                 BookContentView(
                     bookId = selectedBook.id,

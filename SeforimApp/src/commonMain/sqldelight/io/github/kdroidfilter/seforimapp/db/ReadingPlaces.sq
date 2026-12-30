@@ -1,0 +1,31 @@
+-- Where the user was last reading in each book: its latest sections, each at the line reached in it.
+-- tocEntryId: 0 in a book without a table of contents.
+CREATE TABLE IF NOT EXISTS reading_place (
+    bookId INTEGER NOT NULL,
+    tocEntryId INTEGER NOT NULL,
+    bookTitle TEXT NOT NULL,
+    label TEXT NOT NULL,
+    lineId INTEGER NOT NULL,
+    readAt INTEGER NOT NULL,
+    PRIMARY KEY (bookId, tocEntryId)
+);
+
+upsertPlace:
+INSERT OR REPLACE INTO reading_place(bookId, tocEntryId, bookTitle, label, lineId, readAt) VALUES (?, ?, ?, ?, ?, ?);
+
+selectPlaces:
+SELECT * FROM reading_place WHERE bookId = :bookId ORDER BY readAt DESC;
+
+selectLatest:
+SELECT * FROM reading_place AS p
+WHERE readAt = (SELECT max(readAt) FROM reading_place WHERE bookId = p.bookId)
+ORDER BY readAt DESC
+LIMIT :limitCount;
+
+trimPlaces:
+DELETE FROM reading_place
+WHERE bookId = :bookId
+  AND tocEntryId NOT IN (SELECT tocEntryId FROM reading_place WHERE bookId = :bookId ORDER BY readAt DESC LIMIT :keep);
+
+deleteAllPlaces:
+DELETE FROM reading_place;

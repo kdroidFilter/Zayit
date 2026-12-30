@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.paging.PagingData
 import io.github.kdroidfilter.seforim.tabs.TabTitleUpdateManager
 import io.github.kdroidfilter.seforimapp.core.history.HistoryStore
+import io.github.kdroidfilter.seforimapp.core.history.ReadingPlace
 import io.github.kdroidfilter.seforimapp.features.bookcontent.state.BookContentStateManager
 import io.github.kdroidfilter.seforimapp.features.bookcontent.state.StateKeys
 import io.github.kdroidfilter.seforimapp.features.bookcontent.usecases.AltTocUseCase
@@ -38,6 +39,7 @@ import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 
 /**
  * Tests that postSelectLine correctly syncs alt-TOC and reapplies commentaries
@@ -65,6 +67,8 @@ class PostSelectLineTest {
     private lateinit var navigationUseCase: NavigationUseCase
     private lateinit var notesUseCase: NotesUseCase
     private lateinit var categoryDisplaySettingsUseCase: CategoryDisplaySettingsUseCase
+
+    private val historyStore = mockk<HistoryStore>(relaxed = true)
 
     // Captured from factory calls so we can manipulate VM-internal state
     private var capturedStateManager: BookContentStateManager? = null
@@ -144,7 +148,7 @@ class PostSelectLineTest {
             useCaseFactory = useCaseFactory,
             titleUpdateManager = titleUpdateManager,
             desktopManager = desktopManager,
-            historyStore = mockk<HistoryStore>(relaxed = true),
+            historyStore = historyStore,
             sessionManager = mockk { every { isRestoringSession } returns MutableStateFlow(false) },
             appSettings = testAppSettings(),
         )
@@ -356,5 +360,43 @@ class PostSelectLineTest {
 
             coVerify { commentariesUseCase.reapplySelectedCommentators(any()) }
             coVerify { commentariesUseCase.reapplySelectedLinkSources(any()) }
+        }
+
+    // --- Resume reading ---
+
+    @Test
+    fun `a book opened at its start offers its last places, but for that same section`() =
+        runTest {
+            fun place(
+                section: Long,
+                line: Long,
+            ) = ReadingPlace(testBook.id, section, testBook.title, "פרק $section", line, readAt = line)
+            coEvery { historyStore.places(testBook.id) } returns listOf(place(3, 30), place(1, 10))
+            coEvery { repository.getBookCore(testBook.id) } returns testBook
+            coEvery { repository.getBookRootToc(testBook.id) } returns emptyList()
+            coEvery { repository.getLineByIndex(testBook.id, 0) } returns testLine
+            coEvery { repository.getTocEntryIdForLine(testLine.id) } returns 1L
+            coEvery { navigationUseCase.selectBook(any(), any()) } answers {
+                capturedStateManager!!.updateNavigation { copy(selectedBook = testBook) }
+            }
+            val vm = createViewModel()
+
+            vm.onEvent(BookContentEvent.OpenBookById(testBook.id))
+            testScheduler.advanceUntilIdle()
+            assertEquals(
+                listOf(30L),
+                capturedStateManager!!
+                    .state.value.content.resumePlaces
+                    .map { it.lineId },
+            )
+
+            vm.onEvent(BookContentEvent.ResumeReading(30L))
+            testScheduler.advanceUntilIdle()
+            assertEquals(
+                emptyList(),
+                capturedStateManager!!
+                    .state.value.content.resumePlaces,
+            )
+            coVerify { contentUseCase.loadAndSelectLine(30L, scroll = true) }
         }
 }

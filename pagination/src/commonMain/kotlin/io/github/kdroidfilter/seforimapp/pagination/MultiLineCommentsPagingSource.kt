@@ -29,6 +29,8 @@ class MultiLineCommentsPagingSource(
                     connectionTypes = setOf(io.github.kdroidfilter.seforimlibrary.core.models.ConnectionType.COMMENTARY),
                     offset = offset,
                     limit = limit,
+                    // A comment on several of the selected lines shows once
+                    distinctByTargetLine = true,
                 )
 
             val prevKey = if (page == 0) null else page - 1

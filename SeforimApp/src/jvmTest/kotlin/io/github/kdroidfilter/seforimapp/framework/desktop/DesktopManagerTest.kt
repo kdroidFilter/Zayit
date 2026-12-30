@@ -1,5 +1,9 @@
 package io.github.kdroidfilter.seforimapp.framework.desktop
 
+import androidx.compose.ui.unit.dp
+import dev.nucleusframework.window.tao.DockSide
+import dev.nucleusframework.window.tao.SatellitePlacement
+import dev.nucleusframework.window.tao.SatelliteWorkspace
 import io.github.kdroidfilter.seforim.desktop.VirtualDesktop
 import io.github.kdroidfilter.seforim.tabs.TabTitleUpdateManager
 import io.github.kdroidfilter.seforim.tabs.TabType
@@ -7,6 +11,9 @@ import io.github.kdroidfilter.seforim.tabs.TabsDestination
 import io.github.kdroidfilter.seforimapp.features.search.SearchHomeViewModel
 import io.github.kdroidfilter.seforimapp.framework.session.DesktopTabsSnapshot
 import io.github.kdroidfilter.seforimapp.framework.session.DesktopsState
+import io.github.kdroidfilter.seforimapp.framework.session.SavedDock
+import io.github.kdroidfilter.seforimapp.framework.session.SavedPane
+import io.github.kdroidfilter.seforimapp.framework.session.SavedPanes
 import io.github.kdroidfilter.seforimapp.framework.session.SerializableTabTitle
 import io.github.kdroidfilter.seforimapp.framework.session.TabPersistedState
 import io.github.kdroidfilter.seforimapp.framework.session.TabPersistedStateStore
@@ -127,6 +134,67 @@ class DesktopManagerTest {
                 .windows
                 .isEmpty(),
         )
+    }
+
+    @Test
+    fun `panes docked by the user come back where they were in the next session`() {
+        val tab = TabsDestination.BookContent(bookId = 7, tabId = "t1")
+        val panes =
+            SavedPanes(
+                navigation = SavedDock(panes = mapOf("tree" to SavedPane("Right", order = 0, extent = 160f))),
+                lines =
+                    SavedDock(
+                        panes =
+                            mapOf(
+                                "comments" to SavedPane("Left", order = 1, extent = 410f),
+                                "sources" to SavedPane("Bottom", weight = 2f),
+                            ),
+                        sideExtents = mapOf("Bottom" to 240f),
+                    ),
+            )
+        val state =
+            DesktopsState(
+                desktops = listOf(VirtualDesktop(id = "a", name = "A")),
+                activeDesktopId = "a",
+                snapshots = mapOf("a" to DesktopTabsSnapshot(windows = listOf(WindowSnapshot(listOf(tab), panes = panes)))),
+                openDesktopIds = listOf("a"),
+            )
+
+        val dm = manager(bootState = state)
+
+        val window = dm.windows.value.single()
+        val lines = window.session.panesOf(window.groupId, navigation = false)
+        // The window's ids are new, its panes are found again under them
+        val comments = lines.snapshot().satellites.getValue(DesktopSession.paneIdPrefix(window.groupId) + "comments")
+        assertEquals(SatellitePlacement.Docked(DockSide.Left, order = 1, extent = 410.dp), comments.placement)
+        assertFalse(comments.isOpen, "which panes are open is the tab's own state")
+        assertEquals(240.dp, lines.dockExtent(DockSide.Bottom))
+        assertEquals(panes.lines, lines.toSavedDock(DesktopSession.paneIdPrefix(window.groupId)))
+        val saved = dm.buildDesktopsState()
+        assertEquals(
+            panes,
+            saved.snapshots
+                .getValue("a")
+                .windows
+                .single()
+                .panes,
+        )
+    }
+
+    @Test
+    fun `a saved pane this version cannot read keeps its default place`() {
+        val dock =
+            SatelliteWorkspace().apply {
+                restoreDock(
+                    SavedDock(
+                        panes = mapOf("a" to SavedPane("Nowhere"), "b" to SavedPane("Left", weight = 0f), "c" to SavedPane("Left")),
+                        sideExtents = mapOf("Nowhere" to 10f),
+                    ),
+                    idPrefix = "w-",
+                )
+            }
+        assertEquals(setOf("w-c"), dock.snapshot().satellites.keys)
+        assertTrue(dock.snapshot().dockExtents.isEmpty())
     }
 
     @Test

@@ -165,7 +165,7 @@ enum class ReaderPane(
     ;
 
     /** This pane's satellite id in the dock of window [groupId]: every window has its own docks. */
-    fun idIn(groupId: String): String = "$groupId-$id"
+    fun idIn(groupId: String): String = DesktopSession.paneIdPrefix(groupId) + id
 
     fun workspaceIn(
         session: DesktopSession,

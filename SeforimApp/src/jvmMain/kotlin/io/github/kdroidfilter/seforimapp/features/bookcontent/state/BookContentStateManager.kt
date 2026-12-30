@@ -224,6 +224,7 @@ class BookContentStateManager(
                 showReferences = false,
                 topAnchorLineId = -1L,
                 topAnchorRequestTimestamp = 0L,
+                resumePlaces = emptyList(),
             )
         }
         updateAltToc(save = false) { AltTocState() }

@@ -16,6 +16,7 @@ import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactoryKey
 import io.github.kdroidfilter.seforim.tabs.*
 import io.github.kdroidfilter.seforimapp.core.coroutines.runSuspendCatching
 import io.github.kdroidfilter.seforimapp.core.history.HistoryStore
+import io.github.kdroidfilter.seforimapp.core.history.ReadingPlace
 import io.github.kdroidfilter.seforimapp.core.presentation.tabs.pinnedTabLabel
 import io.github.kdroidfilter.seforimapp.core.presentation.text.DiacriticsMode
 import io.github.kdroidfilter.seforimapp.core.settings.AppSettings
@@ -331,13 +332,7 @@ class BookContentViewModel(
                     .debounce(HISTORY_RECORD_DEBOUNCE_MS)
                     .collect { openedBookId ->
                         // Only the tab actually in front records a visit
-                        val hostTabs = desktopManager.tabsViewModelFor(tabId)?.state?.value ?: return@collect
-                        val selectedTabId =
-                            hostTabs.tabs
-                                .getOrNull(hostTabs.selectedTabIndex)
-                                ?.destination
-                                ?.tabId
-                        if (selectedTabId != tabId) return@collect
+                        if (!isInFront()) return@collect
 
                         val state = stateManager.state.value
                         val book = state.navigation.selectedBook?.takeIf { it.id == openedBookId } ?: return@collect
@@ -352,6 +347,20 @@ class BookContentViewModel(
                             lineId = toc?.lineId,
                         )
                     }
+            }
+
+            // Remember where the user reads in each book, once they have stayed there a while
+            launch {
+                @OptIn(kotlinx.coroutines.FlowPreview::class)
+                stateManager.state
+                    .map { state ->
+                        val content = state.content
+                        val lineId = content.anchorId.takeIf { it > 0 } ?: content.primarySelectedLineId
+                        state.navigation.selectedBook?.id to lineId
+                    }.filter { (bookId, lineId) -> bookId != null && lineId != null }
+                    .distinctUntilChanged()
+                    .debounce(READING_PLACE_DEBOUNCE_MS)
+                    .collect { (_, lineId) -> if (lineId != null && isInFront()) runSuspendCatching { recordReadingPlace(lineId) } }
             }
 
             // Observe the selected book and current TOC to update the title
@@ -384,6 +393,57 @@ class BookContentViewModel(
                     titleUpdateManager.updateTabTitle(tabId, combined, TabType.BOOK, pinnedLabel)
                 }
         }
+    }
+
+    /** Whether this is the tab shown in its window. */
+    private fun isInFront(): Boolean {
+        val hostTabs = desktopManager.tabsViewModelFor(tabId)?.state?.value ?: return false
+        return hostTabs.tabs
+            .getOrNull(hostTabs.selectedTabIndex)
+            ?.destination
+            ?.tabId == tabId
+    }
+
+    /** Remembers [lineId]'s section as the place reached in the book shown. */
+    private suspend fun recordReadingPlace(lineId: Long) {
+        val book = stateManager.state.value.navigation.selectedBook ?: return
+        // While another book loads, the line can still be the previous one's
+        if (repository.getLine(lineId)?.bookId != book.id) return
+        val entry = repository.getTocEntryForLine(lineId)
+        // "סימן א, סעיף ב": the section and the one it is in, but for the book's own title at the root
+        val parent = entry?.parentId?.let { repository.getTocEntry(it) }
+        val label = listOfNotNull(parent?.text, entry?.text).filter { it.isNotBlank() && it != book.title }.joinToString(", ")
+        historyStore.recordPlace(
+            ReadingPlace(
+                bookId = book.id,
+                tocEntryId = entry?.id ?: 0L,
+                bookTitle = book.title,
+                label = label,
+                lineId = lineId,
+                readAt = System.currentTimeMillis(),
+            ),
+        )
+        // Reading on elsewhere: the places offered at the book's start have had their time
+        if (entry?.id != openedAtTocId) stateManager.updateContent(save = false) { copy(resumePlaces = emptyList()) }
+    }
+
+    // The section the book opened at when it opened at its start
+    private var openedAtTocId: Long? = null
+
+    /** Offers the places last read in [book], opened at its start, [startLineId]; none in that same first section. */
+    private suspend fun offerToResume(
+        book: Book,
+        startLineId: Long?,
+    ) {
+        val start = startLineId?.let { repository.getTocEntryIdForLine(it) }
+        openedAtTocId = start
+        val places = historyStore.places(book.id).filter { it.label.isNotBlank() && it.tocEntryId != start }.take(RESUME_PLACES)
+        if (stateManager.state.value.navigation.selectedBook
+                ?.id != book.id
+        ) {
+            return
+        }
+        stateManager.updateContent(save = false) { copy(resumePlaces = places) }
     }
 
     private fun observeDiacriticsSettings() {
@@ -542,6 +602,14 @@ class BookContentViewModel(
                     if (content.needsLineSelectionFor(event.line.id)) selectLine(event.line)
                     stateManager.updateContent { copy(selectedPassage = event.passage) }
                 }
+
+                is BookContentEvent.ResumeReading -> {
+                    stateManager.updateContent(save = false) { copy(resumePlaces = emptyList()) }
+                    loadAndSelectLine(event.lineId)
+                }
+
+                BookContentEvent.DismissResume ->
+                    stateManager.updateContent(save = false) { copy(resumePlaces = emptyList()) }
 
                 is BookContentEvent.LoadAndSelectLine ->
                     loadAndSelectLine(event.lineId)
@@ -950,6 +1018,8 @@ class BookContentViewModel(
                 val shouldSelectLine =
                     forceAnchorId != null ||
                         (!shouldUseAnchor && state.content.primaryLine == null)
+                val opensAtStart =
+                    forceAnchorId == null && !shouldUseAnchor && savedScrollAnchorId == null && currentPrimaryLine == null
                 val resolvedInitialLineId: Long? =
                     when {
                         forceAnchorId != null -> forceAnchorId
@@ -996,6 +1066,7 @@ class BookContentViewModel(
 
                 // Load TOC, alt-TOC, and line selection in parallel
                 coroutineScope {
+                    if (opensAtStart) launch { runSuspendCatching { offerToResume(book, resolvedInitialLineId) } }
                     launch { tocUseCase.loadRootToc(book.id) }
                     launch {
                         altTocUseCase.loadStructures(book)
@@ -1248,3 +1319,9 @@ class BookContentViewModel(
 }
 
 private const val HISTORY_RECORD_DEBOUNCE_MS = 2_000L
+
+// How long the text stays still before its place counts as read: a book leafed through leaves none
+private const val READING_PLACE_DEBOUNCE_MS = 5_000L
+
+// How many of a book's last places its start offers
+private const val RESUME_PLACES = 3

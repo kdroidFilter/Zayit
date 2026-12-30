@@ -3,6 +3,7 @@ package io.github.kdroidfilter.seforimapp.features.bookcontent.state
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.paging.PagingData
+import io.github.kdroidfilter.seforimapp.core.history.ReadingPlace
 import io.github.kdroidfilter.seforimapp.features.bookcontent.segments.SelectedPassage
 import io.github.kdroidfilter.seforimlibrary.core.models.*
 import io.github.kdroidfilter.seforimlibrary.dao.repository.CommentaryWithText
@@ -253,6 +254,8 @@ data class ContentState(
     val topAnchorRequestTimestamp: Long = 0L,
     // A passage marked in the text, as the day's limud opened from the Home: not a selection, its commentaries unloaded
     val markedRange: MarkedRange? = null,
+    // Where the user last read in this book, offered when it opens at its start
+    val resumePlaces: List<ReadingPlace> = emptyList(),
 ) {
     /** The primary selected line (for TOC highlight, breadcrumb, etc.) */
     val primaryLine: Line?

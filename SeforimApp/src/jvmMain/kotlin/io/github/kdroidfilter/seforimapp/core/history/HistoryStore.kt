@@ -2,6 +2,7 @@ package io.github.kdroidfilter.seforimapp.core.history
 
 import androidx.compose.runtime.Stable
 import io.github.kdroidfilter.seforim.tabs.SearchScope
+import io.github.kdroidfilter.seforimapp.db.Reading_place
 import io.github.kdroidfilter.seforimapp.db.UserSettingsDb
 import io.github.kdroidfilter.seforimapp.db.Visit_history
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,18 @@ data class VisitEntry(
     val searchGlobalExtended: Boolean = false,
 )
 
+/** A place the user was reading at: the section [label] of a book, at [lineId]. */
+@Stable
+data class ReadingPlace(
+    val bookId: Long,
+    /** The section's TOC entry; 0 in a book without a table of contents. */
+    val tocEntryId: Long,
+    val bookTitle: String,
+    val label: String,
+    val lineId: Long,
+    val readAt: Long,
+)
+
 enum class VisitKind { BOOK, SEARCH }
 
 /**
@@ -41,6 +54,7 @@ class HistoryStore(
     database: UserSettingsDb,
 ) {
     private val queries = database.visitHistoryQueries
+    private val placeQueries = database.readingPlacesQueries
 
     private val _revision = MutableStateFlow(0L)
     val revision: StateFlow<Long> = _revision.asStateFlow()
@@ -126,6 +140,29 @@ class HistoryStore(
             rows.map { it.toEntry() }
         }
 
+    /** Remembers [place], the line reached in its section; each book keeps its latest [PLACES_PER_BOOK] sections. */
+    suspend fun recordPlace(place: ReadingPlace): Unit =
+        withContext(Dispatchers.IO) {
+            val latest = placeQueries.selectPlaces(place.bookId).executeAsList().firstOrNull()
+            // A tab brought back where it was: nothing new was read
+            if (latest?.lineId == place.lineId) return@withContext
+            placeQueries.transaction {
+                with(place) { placeQueries.upsertPlace(bookId, tocEntryId, bookTitle, label, lineId, readAt) }
+                placeQueries.trimPlaces(bookId = place.bookId, keep = PLACES_PER_BOOK)
+            }
+            _revision.update { it + 1 }
+        }
+
+    /** The places last read in [bookId], the latest first. */
+    suspend fun places(bookId: Long): List<ReadingPlace> =
+        withContext(Dispatchers.IO) { placeQueries.selectPlaces(bookId).executeAsList().map { it.toPlace() } }
+
+    /** The latest place of each of the [limit] books read last. */
+    suspend fun latestPlaces(limit: Int): List<ReadingPlace> =
+        withContext(Dispatchers.IO) { placeQueries.selectLatest(limit.toLong()).executeAsList().map { it.toPlace() } }
+
+    private fun Reading_place.toPlace() = ReadingPlace(bookId, tocEntryId, bookTitle, label, lineId, readAt)
+
     suspend fun delete(key: String): Unit =
         withContext(Dispatchers.IO) {
             queries.deleteByKey(key)
@@ -135,6 +172,7 @@ class HistoryStore(
     suspend fun clearAll(): Unit =
         withContext(Dispatchers.IO) {
             queries.deleteAll()
+            placeQueries.deleteAllPlaces()
             _revision.update { it + 1 }
         }
 
@@ -184,6 +222,7 @@ class HistoryStore(
             ?.toLongOrNull()
 
     private companion object {
+        const val PLACES_PER_BOOK = 5L
         const val KIND_BOOK = "book"
         const val KIND_SEARCH = "search"
         const val AUTHOR_KEY = "a"

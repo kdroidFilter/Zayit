@@ -131,6 +131,14 @@ sealed interface BookContentEvent {
     ) : BookContentEvent
 
     // Open a specific book and jump to a given line in the current tab
+
+    /** Goes on reading at one of the places offered (see [ContentState.resumePlaces]). */
+    data class ResumeReading(
+        val lineId: Long,
+    ) : BookContentEvent
+
+    data object DismissResume : BookContentEvent
+
     data class OpenBookAtLine(
         val bookId: Long,
         val lineId: Long,

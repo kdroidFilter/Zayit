@@ -38,6 +38,7 @@ import io.github.kdroidfilter.seforim.tabs.TabsDestination
 import io.github.kdroidfilter.seforimapp.core.annotations.BookNote
 import io.github.kdroidfilter.seforimapp.core.favorites.FavoriteEntry
 import io.github.kdroidfilter.seforimapp.core.favorites.FavoriteFolder
+import io.github.kdroidfilter.seforimapp.core.history.ReadingPlace
 import io.github.kdroidfilter.seforimapp.core.history.VisitEntry
 import io.github.kdroidfilter.seforimapp.core.history.VisitKind
 import io.github.kdroidfilter.seforimapp.core.history.destination
@@ -67,6 +68,8 @@ import seforimapp.seforimapp.generated.resources.favorites_empty
 import seforimapp.seforimapp.generated.resources.favorites_show_all
 import seforimapp.seforimapp.generated.resources.history_empty
 import seforimapp.seforimapp.generated.resources.history_yesterday
+import seforimapp.seforimapp.generated.resources.home_continue_empty
+import seforimapp.seforimapp.generated.resources.home_widget_name_continue
 import seforimapp.seforimapp.generated.resources.home_widget_name_favorites
 import seforimapp.seforimapp.generated.resources.home_widget_name_history
 import seforimapp.seforimapp.generated.resources.home_widget_name_notes
@@ -113,6 +116,44 @@ internal object HistoryWidget : HomeWidget {
                     trailing = entry.visitedAt.whenLabel(yesterday),
                     icon = { if (entry.kind == VisitKind.SEARCH) Icon(AllIconsKeys.Actions.Find, null) else VectorIcon(bookOpenTabs(it)) },
                     onClick = { entry.destination()?.let(state.openTab) },
+                )
+            }
+        }
+    }
+}
+
+/** The books read last, each at the place reached in it; clicking one goes on from there. */
+internal object ContinueLearningWidget : HomeWidget {
+    override val id = "continue_learning"
+    override val title = Res.string.home_widget_name_continue
+    override val defaultSpan = CellSpan(5, 4)
+    override val minSpan = CellSpan(4, 3)
+    override val maxSpan = CellSpan(7, 8)
+
+    @Composable
+    override fun Content(
+        state: HomeWidgetsState,
+        modifier: Modifier,
+    ) {
+        val store = LocalAppGraph.current.historyStore
+        val revision by store.revision.collectAsState()
+        val places by produceState(emptyList<ReadingPlace>(), revision) { value = store.latestPlaces(LIST_LIMIT) }
+        val yesterday = stringResource(Res.string.history_yesterday)
+        ListCard(
+            title = stringResource(Res.string.home_widget_name_continue),
+            empty = stringResource(Res.string.home_continue_empty).takeIf { places.isEmpty() },
+            modifier = modifier,
+        ) {
+            places.forEach { place ->
+                EntryRow(
+                    title = listOf(place.bookTitle, place.label).filter { it.isNotBlank() }.joinToString(" · "),
+                    trailing = place.readAt.whenLabel(yesterday),
+                    icon = { VectorIcon(bookOpenTabs(it)) },
+                    onClick = {
+                        state.openTab(
+                            TabsDestination.BookContent(bookId = place.bookId, tabId = UUID.randomUUID().toString(), lineId = place.lineId),
+                        )
+                    },
                 )
             }
         }

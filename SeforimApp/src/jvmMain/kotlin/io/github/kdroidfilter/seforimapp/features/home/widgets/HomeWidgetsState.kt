@@ -67,7 +67,8 @@ class HomeWidgetsState internal constructor(
     val cityLabel: String? get() = picked?.city ?: user.userCityLabel
     val inIsrael: Boolean get() = picked?.inIsrael ?: user.inIsrael
 
-    private var today by mutableStateOf(todayAt(userLocation))
+    var today by mutableStateOf(todayAt(userLocation))
+        private set
     var selectedDate by mutableStateOf(today)
         private set
 

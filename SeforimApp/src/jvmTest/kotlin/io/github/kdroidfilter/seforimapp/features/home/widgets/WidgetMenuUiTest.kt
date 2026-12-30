@@ -24,6 +24,7 @@ import io.github.kdroidfilter.seforimapp.features.onboarding.userprofile.Communi
 import io.github.kdroidfilter.seforimapp.framework.di.LocalAppGraph
 import io.github.kdroidfilter.seforimapp.testAppGraph
 import io.github.kdroidfilter.seforimapp.testAppSettings
+import kotlinx.coroutines.runBlocking
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -76,5 +77,30 @@ class WidgetMenuUiTest {
                 Limud.defaults.toSet() - Limud.CHOFETZ_CHAIM + Limud.SHMIRAS_HALASHON,
                 settings[LimudSettings.shown],
             )
+        }
+
+    @Test
+    fun `a day missed is caught up on from the limud card`() =
+        runDesktopComposeUiTest(width = 700, height = 700) {
+            val settings = testAppSettings()
+            settings[LimudSettings.shown] = setOf(Limud.MISHNAH)
+            val state = HomeWidgetsState(HomeUserLocation.preview, Community.SEPHARADE, HomeWidgetsLayout(settings))
+            val store = graph.limudStore
+            val yesterday = state.today.minusDays(1)
+
+            fun marks() = runBlocking { store.days()["mishnah"].orEmpty() }
+            runBlocking {
+                marks().keys.forEach { store.setLearned("mishnah", it, false) }
+                store.setLearned("mishnah", yesterday.minusDays(1), true)
+            }
+            show { LimudWidget.Content(state, Modifier.size(300.dp, 300.dp)) }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("limud-catch-up").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag("limud-done-mishnah").performClick()
+            waitUntil(timeoutMillis = 5_000) { marks()[state.today] == true }
+            onNodeWithTag("limud-catch-up").performClick()
+            onNodeWithTag("limud-done-mishnah-$yesterday").performClick()
+            waitUntil(timeoutMillis = 5_000) { marks()[yesterday] == true }
+            onNodeWithTag("limud-back").performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("limud-catch-up").fetchSemanticsNodes().isEmpty() }
         }
 }

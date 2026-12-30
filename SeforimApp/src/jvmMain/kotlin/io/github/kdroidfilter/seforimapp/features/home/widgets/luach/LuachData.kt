@@ -18,6 +18,7 @@ import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
 import java.util.Date
 
 // What the luach widgets show, after the KosherKotlin demo's luach: plain data, computed from the day and the place.
@@ -71,43 +72,88 @@ internal fun limudOfDay(
     date: LocalDate,
     inIsrael: Boolean,
     shown: Set<Limud> = Limud.defaults.toSet(),
-): List<LimudItem> {
+): List<LimudItem> = Limud.entries.filter { it in shown }.mapNotNull { limudOn(date, inIsrael, it) }
+
+/** The day's reading of [limud]; null on a day it has none. */
+internal fun limudOn(
+    date: LocalDate,
+    inIsrael: Boolean,
+    limud: Limud,
+): LimudItem? {
     val day by lazy { JewishCalendar(date.toKotlinLocalDate(), inIsrael) }
-    return Limud.entries.filter { it in shown }.mapNotNull { limud ->
-        when (limud) {
-            Limud.PARSHA -> parshaItem(date, inIsrael)
-            Limud.BAVLI ->
-                day.dafYomiBavli.let { bavli ->
-                    LimudItem(
-                        kicker = limud.kicker,
-                        value = bavli?.let(hebrewFormatter::formatDafYomiBavli) ?: "—",
-                        place = bavli?.let { bavliPlace(it.masechtaNumber, it.masechta, it.daf) },
-                    )
-                }
-            Limud.YERUSHALMI ->
-                day.dafYomiYerushalmi.let { yerushalmi ->
-                    LimudItem(
-                        kicker = limud.kicker,
-                        value = hebrewFormatter.formatDafYomiYerushalmi(yerushalmi),
-                        place = yerushalmi?.let { LibraryPlace("תלמוד ירושלמי ${yerushalmiTitle(it.yerushalmiMasechta)}") },
-                    )
-                }
-            Limud.MISHNAH -> mishnahYomis(date)
-            Limud.PEREK_MISHNAH -> perekMishnah(date)
-            Limud.PIRKEI_AVOS -> pirkeiAvosItem(date, inIsrael)
-            Limud.RAMBAM3 -> rambam3(date)
-            Limud.RAMBAM1 -> rambam1(date)
-            Limud.SEFER_HAMITZVOS -> seferHamitzvos(date)
-            Limud.TEHILLIM -> tehillimOfMonth(date)
-            Limud.TEHILLIM_WEEK -> tehillimOfWeek(date)
-            Limud.NACH -> nachYomi(date)
-            Limud.KITZUR -> kitzur(date)
-            Limud.ARUCH_HASHULCHAN -> aruchHashulchan(date)
-            Limud.CHOFETZ_CHAIM -> chofetzChaim(date)
-            Limud.SHMIRAS_HALASHON -> shmirasHalashon(date)
-        }
+    return when (limud) {
+        Limud.PARSHA -> parshaItem(date, inIsrael)
+        Limud.BAVLI ->
+            day.dafYomiBavli.let { bavli ->
+                LimudItem(
+                    kicker = limud.kicker,
+                    value = bavli?.let(hebrewFormatter::formatDafYomiBavli) ?: "—",
+                    place = bavli?.let { bavliPlace(it.masechtaNumber, it.masechta, it.daf) },
+                )
+            }
+        Limud.YERUSHALMI ->
+            day.dafYomiYerushalmi.let { yerushalmi ->
+                LimudItem(
+                    kicker = limud.kicker,
+                    value = hebrewFormatter.formatDafYomiYerushalmi(yerushalmi),
+                    place = yerushalmi?.let { LibraryPlace("תלמוד ירושלמי ${yerushalmiTitle(it.yerushalmiMasechta)}") },
+                )
+            }
+        Limud.MISHNAH -> mishnahYomis(date)
+        Limud.PEREK_MISHNAH -> perekMishnah(date)
+        Limud.PIRKEI_AVOS -> pirkeiAvosItem(date, inIsrael)
+        Limud.RAMBAM3 -> rambam3(date)
+        Limud.RAMBAM1 -> rambam1(date)
+        Limud.SEFER_HAMITZVOS -> seferHamitzvos(date)
+        Limud.TEHILLIM -> tehillimOfMonth(date)
+        Limud.TEHILLIM_WEEK -> tehillimOfWeek(date)
+        Limud.NACH -> nachYomi(date)
+        Limud.KITZUR -> kitzur(date)
+        Limud.ARUCH_HASHULCHAN -> aruchHashulchan(date)
+        Limud.CHOFETZ_CHAIM -> chofetzChaim(date)
+        Limud.SHMIRAS_HALASHON -> shmirasHalashon(date)
     }
 }
+
+/** The day [date]'s reading of this limud is ticked under: Avos goes by its Shabbos, the others by the day. */
+internal fun Limud.dayOf(date: LocalDate): LocalDate =
+    if (this == Limud.PIRKEI_AVOS) date.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)) else date
+
+/** Whether its days are ticked: the week's parsha is, by its aliyos, in the Shnayim Mikra widget. */
+internal val Limud.isTicked get() = this != Limud.PARSHA
+
+@Immutable
+internal data class MissedLimud(
+    val limud: Limud,
+    val day: LocalDate,
+    val item: LimudItem,
+)
+
+// Further back it's no longer a day or two missed, but a cycle to begin again
+private const val CATCH_UP_DAYS = 30L
+
+/**
+ * The readings of [shown] left behind before [today], the oldest first: each limud's days without a mark in [marked] (by
+ * limud id), since its first one marked; a limud never ticked is owed nothing.
+ */
+internal fun missedLimudim(
+    today: LocalDate,
+    inIsrael: Boolean,
+    shown: Set<Limud>,
+    marked: Map<String, Map<LocalDate, Boolean>>,
+): List<MissedLimud> =
+    shown
+        .filter { it.isTicked }
+        .flatMap { limud ->
+            val days = marked[limud.id].orEmpty()
+            val since = maxOf(days.keys.minOrNull() ?: return@flatMap emptyList(), today.minusDays(CATCH_UP_DAYS))
+            generateSequence(since) { it.plusDays(1) }
+                .takeWhile { it < today }
+                .filter { it !in days && limud.dayOf(it) == it }
+                // Without a place: a day the cycle rests, as the Yerushalmi's on Yom Kippur
+                .mapNotNull { day -> limudOn(day, inIsrael, limud)?.takeIf { it.place != null }?.let { MissedLimud(limud, day, it) } }
+                .toList()
+        }.sortedWith(compareBy({ it.day }, { it.limud }))
 
 /** The parsha of the week, as the Shnayim Mikra widget reads it: past a Shabbat of Yom Tov, the next one read. */
 private fun parshaItem(

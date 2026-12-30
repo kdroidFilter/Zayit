@@ -1,0 +1,18 @@
+-- The days of each daily limud (Limud.id) the user has done with: learned, or skipped to start afresh. A day without a
+-- row, after the limud's first one, is still to be caught up on. day: ISO, 2026-12-30.
+CREATE TABLE IF NOT EXISTS limud_day (
+    limud TEXT NOT NULL,
+    day TEXT NOT NULL,
+    learned INTEGER AS kotlin.Boolean NOT NULL,
+    markedAt INTEGER NOT NULL,
+    PRIMARY KEY (limud, day)
+);
+
+selectAll:
+SELECT limud, day, learned FROM limud_day;
+
+mark:
+INSERT OR REPLACE INTO limud_day(limud, day, learned, markedAt) VALUES (?, ?, ?, ?);
+
+unmark:
+DELETE FROM limud_day WHERE limud = ? AND day = ?;

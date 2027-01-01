@@ -33,9 +33,6 @@ run-name: ${{ inputs.tag }}
 
 permissions: {}
 
-concurrency:
-  group: release
-
 env:
   TAG: ${{ inputs.tag }}
   GH_REPO: ${{ github.repository }}
@@ -259,6 +256,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   publish:
+    # Builds run side by side, a platform started again while another goes on; one publication at a time
+    concurrency:
+      group: publish
     needs: [draft, build]
     if: ${{ !cancelled() && needs.draft.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.build.result) }}
     runs-on: ubuntu-latest
@@ -273,6 +273,9 @@ jobs:
         run: |
           set -euo pipefail
           echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = false ]; then
+            echo "::notice::$TAG is published already"; exit 0
+          fi
           mkdir -p all artifacts
           gh release download "$TAG" --dir all --clobber
           rm -f all/latest*.yml

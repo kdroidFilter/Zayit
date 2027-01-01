@@ -1,0 +1,309 @@
+name: Build Zayit for Windows and Linux
+
+# The source is private: this repository has its releases, and the larger free runners of a public one. Started by the
+# release workflow of the source's repository, or by hand for the platforms chosen; it goes into the draft release of the
+# tag, which is published once every platform is there, macOS included (built elsewhere, which then starts this workflow
+# again with no platform).
+# The logs are public, so Gradle's output is only shown when it fails. No Gradle cache: pull requests could read it
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The version's tag (v1.2.3)
+        type: string
+        required: true
+      windows-x64:
+        description: Windows
+        type: boolean
+        default: false
+      linux-x64:
+        description: Linux x64
+        type: boolean
+        default: false
+      linux-arm64:
+        description: Linux ARM64
+        type: boolean
+        default: false
+      store:
+        description: Send the Windows build to the Microsoft Store too
+        type: boolean
+        default: false
+
+run-name: ${{ inputs.tag }}
+
+permissions: {}
+
+concurrency:
+  group: release
+
+env:
+  TAG: ${{ inputs.tag }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      matrix: ${{ steps.platforms.outputs.matrix }}
+    steps:
+      - name: Choose the platforms
+        id: platforms
+        env:
+          CHOSEN: ${{ toJSON(inputs) }}
+          # No ARM64 build of Windows, which native-image has no toolchain for: Windows on ARM runs the x64 one
+          PLATFORMS: |
+            [
+              {"id": "linux-x64", "os": "ubuntu-latest", "arch": "amd64", "uname": "x86_64"},
+              {"id": "linux-arm64", "os": "ubuntu-24.04-arm", "arch": "arm64", "uname": "aarch64"},
+              {"id": "windows-x64", "os": "windows-latest"}
+            ]
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.-]*$ ]] || { echo "::error::Not a version's tag: $TAG"; exit 1; }
+          include="$(jq -c --argjson chosen "$CHOSEN" \
+            'map(select(.id as $id | ($chosen[$id] | tostring) == "true"))' <<< "$PLATFORMS")"
+          if [ "$include" != "[]" ]; then echo "matrix={\"include\":$include}" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || true)"
+          case "$draft" in
+            true)  echo "The draft of $TAG is there already: its files will be replaced" ;;
+            # Its files are being downloaded by the installed apps
+            false) echo "::error::$TAG is already published"; exit 1 ;;
+            *)     gh release create "$TAG" --draft --target master --title "$TAG" \
+                     --notes "Zayit ${TAG#v}. To download it: https://zayitapp.com/download/" ;;
+          esac
+
+  build:
+    name: build (${{ matrix.id }})
+    needs: draft
+    if: needs.draft.outputs.matrix != ''
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.draft.outputs.matrix) }}
+    steps:
+      - name: Checkout the source
+        uses: actions/checkout@v7
+        with:
+          repository: zayitapp/Zayit
+          ref: refs/tags/${{ inputs.tag }}
+          token: ${{ secrets.ZAYIT_GITHUB_TOKEN }}
+          persist-credentials: false
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Compute version
+        shell: bash
+        run: echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+
+      # The Nucleus plugin provisions the GraalVM toolchain itself; this sets up MSVC and the packaging tools
+      - name: Setup Nucleus
+        uses: kdroidFilter/Nucleus/.github/actions/setup-nucleus@712f1e520c73fd68e1e7514b17700e577643802c
+        with:
+          graalvm: true
+          graalvm-distribution: oracle
+          setup-gradle: false
+
+      # GPG-signs the .deb/.rpm and enables Nucleus' passwordless self-update: the package ships a
+      # root-owned update helper + polkit policy that installs an update only if its detached
+      # <pkg>.asc verifies against the public key bundled in the app.
+      - name: Setup Linux signing
+        if: runner.os == 'Linux'
+        env:
+          LINUX_GPG_PRIVATE_KEY: ${{ secrets.LINUX_GPG_PRIVATE_KEY }}
+          LINUX_GPG_KEY_ID: ${{ secrets.LINUX_GPG_KEY_ID }}
+          LINUX_GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          [ -n "$LINUX_GPG_PRIVATE_KEY" ] || { echo "::error::No LINUX_GPG_PRIVATE_KEY secret"; exit 1; }
+          KEY_FILE="$RUNNER_TEMP/zayit-signing-key.asc"
+          printf '%s' "$LINUX_GPG_PRIVATE_KEY" > "$KEY_FILE"
+          {
+            echo ""
+            echo "compose.desktop.linux.sign=true"
+            echo "compose.desktop.linux.signing.keyId=$LINUX_GPG_KEY_ID"
+            echo "compose.desktop.linux.signing.keyFile=$KEY_FILE"
+            echo "compose.desktop.linux.signing.passphrase=$LINUX_GPG_PASSPHRASE"
+            echo "compose.desktop.linux.signing.silentUpdate=true"
+          } >> gradle.properties
+
+      # Every package of a system in one Gradle call: they share the native image, which each other call would compile
+      # again. The version is read from GITHUB_REF, which is this repository's branch and can't be set from GITHUB_ENV.
+      # The Store's package is unsigned: the Store signs it. It can't be installed from a release, so it isn't there
+      - name: Build the packages
+        shell: bash
+        env:
+          ZAYIT_GITHUB_TOKEN: ${{ secrets.ZAYIT_GITHUB_TOKEN }}
+          ZAYIT_LIBRARY_KEY: ${{ secrets.ZAYIT_LIBRARY_KEY }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          GOOGLE_DRIVE_CLIENT_ID: ${{ secrets.GOOGLE_DRIVE_CLIENT_ID }}
+          GOOGLE_DRIVE_CLIENT_SECRET: ${{ secrets.GOOGLE_DRIVE_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          for name in ZAYIT_GITHUB_TOKEN ZAYIT_LIBRARY_KEY SENTRY_DSN GOOGLE_DRIVE_CLIENT_ID GOOGLE_DRIVE_CLIENT_SECRET; do
+            [ -n "${!name}" ] || { echo "::error::No $name secret"; exit 1; }
+          done
+          if [ "$RUNNER_OS" = Windows ]; then
+            tasks=(:desktopApp:packageGraalvmNsis :desktopApp:packageGraalvmAppX)
+          else
+            tasks=(:desktopApp:packageGraalvmDeb :desktopApp:packageGraalvmRpm :desktopApp:packageGraalvmPacman
+              :desktopApp:packageGraalvmTar)
+          fi
+          log="$RUNNER_TEMP/gradle.log"
+          GITHUB_REF="refs/tags/$TAG" ./gradlew "${tasks[@]}" --console=plain > "$log" 2>&1 || { tail -n 80 "$log"; exit 1; }
+          tail -n 3 "$log"
+
+      - name: Stage Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          mkdir -p staging
+          # stage <Nucleus' format> <name in the release>, with its detached signature for the formats that have one: the
+          # updater fetches it next to the package for the passwordless install
+          stage() {
+            src="$(find "desktopApp/build/compose/binaries/main/graalvm-$1" -name "*.$1" | head -n1)"
+            [ -n "$src" ] || { echo "::error::No .$1 produced"; exit 1; }
+            case "$(basename "$src")" in *"$VERSION"*) ;; *) echo "::error::$src isn't of $VERSION"; exit 1 ;; esac
+            cp "$src" "staging/$2"
+            case "$1" in deb|rpm) ;; *) return 0 ;; esac
+            [ -f "$src.asc" ] || { echo "::error::No detached signature for $src"; exit 1; }
+            cp "$src.asc" "staging/$2.asc"
+          }
+          # The names the website's launch.linux looks for
+          stage deb "zayit_${VERSION}_${{ matrix.arch }}.deb"
+          stage rpm "zayit-${VERSION}-1.${{ matrix.uname }}.rpm"
+          stage pacman "zayit-${VERSION}-1-${{ matrix.uname }}.pacman"
+          stage tar.gz "zayit-${VERSION}-linux-${{ matrix.uname }}.tar.gz"
+
+      - name: Install Rust toolchain
+        if: runner.os == 'Windows'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      # The raw NSIS (silent) is the updater's; the Rust installer (splash) embeds it, and is what people download
+      - name: Stage Windows installers
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $nsis = Get-ChildItem "desktopApp\build\compose\binaries\main\graalvm-nsis\zayit-$env:VERSION-*-nsis.exe" | Select-Object -First 1
+          if (-not $nsis) { Write-Error "NSIS installer not found"; exit 1 }
+          New-Item -ItemType Directory -Force staging, installer\resources | Out-Null
+          Copy-Item $nsis.FullName "staging\Zayit-$env:VERSION-windows-x64-nsis.exe"
+          Copy-Item "art\splash.png" "installer\resources\splash.png"
+          Copy-Item $nsis.FullName "installer\resources\zayit-nsis.exe"
+          Push-Location installer
+          cargo build --release --quiet --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+          Copy-Item "installer\target\x86_64-pc-windows-msvc\release\zayit-installer.exe" "staging\Zayit-$env:VERSION-windows-x64.exe"
+
+      - name: Upload to the draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            gh release upload "$TAG" staging/* --clobber && exit 0
+            sleep 20
+          done
+          echo "::error::Could not upload the packages"; exit 1
+
+      # Submitted for certification (Store ID 9NC26MP2QMPS) without waiting for the other platforms: the package
+      # replaced, the listing kept. A Store failure leaves a warning and never holds back the release
+      - name: Setup Microsoft Store Developer CLI
+        if: runner.os == 'Windows' && inputs.store
+        uses: microsoft/setup-msstore-cli@v1
+
+      - name: Submit to the Microsoft Store
+        if: runner.os == 'Windows' && inputs.store
+        continue-on-error: true
+        shell: pwsh
+        env:
+          TENANT_ID: ${{ secrets.PARTNER_CENTER_TENANT_ID }}
+          SELLER_ID: ${{ secrets.PARTNER_CENTER_SELLER_ID }}
+          CLIENT_ID: ${{ secrets.PARTNER_CENTER_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.PARTNER_CENTER_CLIENT_SECRET }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # msstore only takes .msix, the same format as .appx
+          $msix = "$env:RUNNER_TEMP\Zayit-$env:VERSION-x64.msix"
+          Copy-Item "desktopApp\build\compose\binaries\main\graalvm-appx\zayit-$env:VERSION-win-x64.appx" $msix
+          msstore reconfigure --tenantId $env:TENANT_ID --sellerId $env:SELLER_ID --clientId $env:CLIENT_ID --clientSecret $env:CLIENT_SECRET
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          msstore publish $msix --appId 9NC26MP2QMPS
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  publish:
+    needs: [draft, build]
+    if: ${{ !cancelled() && needs.draft.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.build.result) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # In a folder per platform and architecture, which the feeds' action reads
+      - name: Download the draft's files
+        id: files
+        run: |
+          set -euo pipefail
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+          mkdir -p all artifacts
+          gh release download "$TAG" --dir all --clobber
+          rm -f all/latest*.yml
+          for file in all/*; do
+            case "$(basename "$file")" in
+              *-windows-x64*)                        dir=windows-amd64 ;;
+              *-mac-arm64.*)                         dir=macos-aarch64 ;;
+              *-mac-x64.*)                           dir=macos-x64 ;;
+              *_amd64.deb*|*-linux-x86_64.tar.gz)    dir=linux-amd64-deb ;;
+              *_arm64.deb*|*-linux-aarch64.tar.gz)   dir=linux-arm64-deb ;;
+              *.x86_64.rpm*)                         dir=linux-amd64-rpm ;;
+              *.aarch64.rpm*)                        dir=linux-arm64-rpm ;;
+              *-x86_64.pacman)                       dir=linux-amd64-pacman ;;
+              *-aarch64.pacman)                      dir=linux-arm64-pacman ;;
+              *) echo "::error::Unknown file in the draft: $file"; exit 1 ;;
+            esac
+            mkdir -p "artifacts/release-assets-$dir"
+            mv "$file" "artifacts/release-assets-$dir/"
+          done
+          missing=""
+          for dir in windows-amd64 macos-aarch64 macos-x64 linux-amd64-deb linux-arm64-deb linux-amd64-rpm \
+            linux-arm64-rpm linux-amd64-pacman linux-arm64-pacman; do
+            [ -d "artifacts/release-assets-$dir" ] || missing="$missing $dir"
+          done
+          if [ -z "$missing" ]; then
+            echo "complete=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::It stays a draft, without:$missing"
+          fi
+
+      # Recomputes sha512/size from the actual files and merges the platforms' feeds (latest.yml, latest-mac.yml,
+      # latest-linux.yml)
+      - name: Generate auto-update feeds
+        if: steps.files.outputs.complete == 'true'
+        uses: kdroidFilter/Nucleus/.github/actions/generate-update-yml@712f1e520c73fd68e1e7514b17700e577643802c
+        with:
+          artifacts-path: artifacts
+          version: ${{ env.VERSION }}
+          channel: latest
+
+      # The feeds last, then everything at once: auto-update clients see it immediately
+      - name: Publish the release
+        if: steps.files.outputs.complete == 'true'
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" artifacts/update-yml/*.yml --clobber
+          gh release edit "$TAG" --draft=false --latest

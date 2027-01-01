@@ -21,6 +21,10 @@
   </a>
 </p>
 
+<p align="center">
+  או ישירות בדפדפן, בלי להתקין דבר: <a href="https://web.zayitapp.com"><b>web.zayitapp.com</b></a>
+</p>
+
 <h3 align="center">זית ב-75 שניות</h3>
 <p align="center">
   <a href="https://www.youtube.com/watch?v=T7VU3K7EL5w">

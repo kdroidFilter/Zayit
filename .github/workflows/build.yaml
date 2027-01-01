@@ -136,12 +136,25 @@ jobs:
             echo "compose.desktop.linux.signing.silentUpdate=true"
           } >> gradle.properties
 
+      # Room for Gradle and Kotlin's daemon (4 GB each), idle beside native-image: without it the runner dies
+      - name: Add swap
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo fallocate -l 12G /swapfile-release
+          sudo chmod 600 /swapfile-release
+          sudo mkswap /swapfile-release > /dev/null
+          sudo swapon /swapfile-release
+          free -h; df -h /
+
       # Every package of a system in one Gradle call: they share the native image, which each other call would compile
       # again. The version is read from GITHUB_REF, which is this repository's branch and can't be set from GITHUB_ENV.
       # The Store's package is unsigned: the Store signs it. It can't be installed from a release, so it isn't there
       - name: Build the packages
         shell: bash
         env:
+          # It takes 85% of the memory by default on a CI, as if it were alone, where it needs about 6 GB
+          NATIVE_IMAGE_OPTIONS: -J-Xmx9g
           ZAYIT_GITHUB_TOKEN: ${{ secrets.ZAYIT_GITHUB_TOKEN }}
           ZAYIT_LIBRARY_KEY: ${{ secrets.ZAYIT_LIBRARY_KEY }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}

@@ -148,6 +148,7 @@ jobs:
       # again. The version is read from GITHUB_REF, which is this repository's branch and can't be set from GITHUB_ENV.
       # The Store's package is unsigned: the Store signs it. It can't be installed from a release, so it isn't there
       - name: Build the packages
+        timeout-minutes: 60
         shell: bash
         env:
           # It takes 85% of the memory by default on a CI, as if it were alone, where it needs about 6 GB
@@ -168,8 +169,24 @@ jobs:
             tasks=(:desktopApp:packageGraalvmDeb :desktopApp:packageGraalvmRpm :desktopApp:packageGraalvmPacman
               :desktopApp:packageGraalvmTar)
           fi
-          log="$RUNNER_TEMP/gradle.log"
-          GITHUB_REF="refs/tags/$TAG" ./gradlew "${tasks[@]}" --console=plain > "$log" 2>&1 || { tail -n 80 "$log"; exit 1; }
+          log="$RUNNER_TEMP/gradle.log"; : > "$log"
+          # Where it is, each minute: the log itself is only shown when it fails
+          ( while sleep 60; do
+              echo "$(date +%T) $(free -m 2>/dev/null | awk 'NR>1 {printf "%s %s/%s MB  ", $1, $3, $2}')" \
+                "$(grep -aE '^> Task|^\[[0-9]/[0-9]\]' "$log" | tail -n 1 | cut -c1-100 || true)"
+            done ) &
+          progress=$!
+          trap 'kill $progress 2>/dev/null || true' EXIT
+          gradle() {
+            GITHUB_REF="refs/tags/$TAG" ./gradlew "$@" --console=plain >> "$log" 2>&1 || { tail -n 80 "$log"; exit 1; }
+          }
+          if [ "$RUNNER_OS" = Linux ]; then
+            # Kotlin first, then native-image without the daemons that compiled it, which keep their gigabytes
+            gradle :desktopApp:jvmJar
+            ./gradlew --stop > /dev/null
+            pkill -f KotlinCompileDaemon || true
+          fi
+          gradle "${tasks[@]}"
           tail -n 3 "$log"
 
       - name: Stage Linux packages

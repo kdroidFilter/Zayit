@@ -21,6 +21,10 @@ Free. Clear. Efficient.
   </a>
 </p>
 
+<p align="center">
+  Or use it right in your browser, nothing to install: <a href="https://web.zayitapp.com"><b>web.zayitapp.com</b></a>
+</p>
+
 <h3 align="center">Zayit in 75 seconds</h3>
 <p align="center">
   <a href="https://www.youtube.com/watch?v=e8ch0H9dlHs">

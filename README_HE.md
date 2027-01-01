@@ -142,7 +142,7 @@
 ## יותר מספרייה
 זית מלווה אתכם לאורך היום: בתפילה, בפרשת השבוע ובתולדות החכמים.
 
-הסידור החכם: תפילות כל יום, בשלמותן, לפי הנוסח והמקום שלכם (בגרסאות הרשמיות).
+הסידור החכם: תפילות כל יום, בשלמותן, לפי הנוסח והמקום שלכם.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kdroidFilter/Zayit/174cad37dbae5168c3e941f7f9c957730eb03769/art/SIDDUR-DARK.png">
@@ -199,16 +199,21 @@ Apache (Lucene), וכל מחברי הקוד הפתוח.
 זית ומחבריה אינם יכולים להיות אחראים לשימוש שאינו תואם.
 
 ## טיפוגרפיה
-הפרויקט כולל גופנים ברישיון: **רש"י אמיתי** (בלעדי לזית,
-באישור מ-**[The ImageMaster](https://www.theimagemaster.com/)**) וגופנים מפרויקט
-**[Culmus](https://culmus.sourceforge.io/)** (הרישיונות שלהם).
+כל הגופנים בפרויקט הם ברישיון פתוח, SIL Open Font License 1.1 או Apache 2.0. בהם:
+**Romm Vilna** (מאת Ross Ilan Elovitz), **[Mekorot](https://github.com/googlefonts/mekorot)** (כתב רש"י)
+ו-**Shlomo** (מאת שלמה אורבך, על פי Ezra SIL).
 
 ## המאגר הזה
 כאן נמצאות [הגרסאות](https://github.com/kdroidFilter/Zayit/releases) של זית
 ו[הדיווחים על תקלות](https://github.com/kdroidFilter/Zayit/issues). קוד המקור אינו מפותח כאן עוד.
 
 ## רישיון
-ראו [`LICENSE`](LICENSE).
+זית היא תוכנה קניינית, ללא תשלום. © 2025-2026 אליהו גמבש. כל הזכויות שמורות.
+
+אין להעתיק, לשנות או להפיץ אותה, ואין לבצע בה הנדסה לאחור; התנאים המלאים בקובץ [`LICENSE`](LICENSE).
+הספרים, הגופנים והספריות של צדדים שלישיים נשארים כפופים לרישיונות שלהם.
+
+מצווה לשתף את הקישור לאתר [zayitapp.com](https://zayitapp.com/).
 
 ---
 

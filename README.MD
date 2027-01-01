@@ -142,7 +142,7 @@ Book details: author, era, edition and license of every book.
 ## More than a library
 Zayit walks with you through the day: in prayer, in the weekly parasha, and in the lives of the sages.
 
-The smart siddur: every day's tefilot, complete, after your nusach and your place (official builds).
+The smart siddur: every day's tefilot, complete, after your nusach and your place.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kdroidFilter/Zayit/174cad37dbae5168c3e941f7f9c957730eb03769/art/SIDDUR-DARK.png">
@@ -199,16 +199,21 @@ Each work may have its own terms: the user agrees to respect them.
 Zayit and its authors cannot be held responsible for non-compliant use.
 
 ## Typography
-The project includes licensed fonts: **Rashi Amiti** (exclusive to Zayit,
-with permission from **[The ImageMaster](https://www.theimagemaster.com/)**) and fonts from the
-**[Culmus project](https://culmus.sourceforge.io/)** (their own licenses).
+Every font of the project is under an open license, the SIL Open Font License 1.1 or Apache 2.0. Among them:
+**Romm Vilna** (by Ross Ilan Elovitz), **[Mekorot](https://github.com/googlefonts/mekorot)** (Rashi script) and
+**Shlomo** (by Shlomo Orbach, from SIL's Ezra SIL).
 
 ## This repository
 It holds Zayit's [releases](https://github.com/kdroidFilter/Zayit/releases) and its
 [issues](https://github.com/kdroidFilter/Zayit/issues). The source code is no longer developed here.
 
 ## License
-See [`LICENSE`](LICENSE).
+Zayit is proprietary software, free of charge. Copyright © 2025-2026 Elie Gambache. All rights reserved.
+
+It may not be copied, modified, redistributed or reverse engineered; the full terms are in [`LICENSE`](LICENSE).
+The books, the fonts and the third-party libraries stay under their own licenses.
+
+Sharing the link to [zayitapp.com](https://zayitapp.com/) is encouraged - it is a good deed.
 
 ---
 
